@@ -8,7 +8,7 @@ Actions:
 - **Search YouTube Videos**: matching videos for a query.
 - **List Channel Videos**: a channel's uploads, newest first, with a continuation token for the next page.
 
-Authentication is an API key from [getyoutubetranscript.com/developers](https://getyoutubetranscript.com/developers) (free tier, no card).
+Authentication is an API key from [getyoutubetranscript.com/developers](https://getyoutubetranscript.com/developers). See [pricing](https://getyoutubetranscript.com/pricing) for plans and credits.
 
 ## Develop
 
