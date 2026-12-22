@@ -1,6 +1,6 @@
 # GetYouTubeTranscript for Zapier
 
-Zapier integration for the [GetYouTubeTranscript](https://getyoutubetranscript.com) API, built with the Zapier Platform CLI.
+Zapier integration for the [GetYouTubeTranscript](https://getyoutubetranscript.com) API, built with the Zapier Platform CLI. In Zapier the app is named **GYT Transcripts**.
 
 Actions:
 
