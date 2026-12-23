@@ -1,54 +1,134 @@
 const { BASE_URL } = require('../api');
 
+// Same rule as the server (app/lib/mediaTranscript/download.ts): these links go to the captions endpoint, not speech-to-text.
+const YOUTUBE_HOST = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i;
+
+const isYouTube = (link) => {
+  try {
+    return YOUTUBE_HOST.test(new URL(link).hostname);
+  } catch (e) {
+    return false;
+  }
+};
+
+// One output shape for every kind of link, so later Zap steps map the same fields either way.
+const fromFileRecord = (record) => ({
+  id: record.transcript_id,
+  transcript_id: record.transcript_id,
+  status: record.status,
+  source: 'file',
+  title: record.title,
+  language: record.language,
+  duration_seconds: record.duration_seconds,
+  credits_charged: record.credits_charged,
+  text: record.text,
+  video_id: null,
+  video_url: null,
+  finished_at: record.finished_at,
+});
+
+const fromCaptions = (data, credits) => ({
+  id: data.video_id,
+  transcript_id: null,
+  status: 'done',
+  source: 'youtube',
+  title: data.title,
+  language: data.language_code,
+  duration_seconds: null,
+  credits_charged: credits,
+  text: data.transcript,
+  video_id: data.video_id,
+  video_url: `https://www.youtube.com/watch?v=${data.video_id}`,
+  finished_at: data.fetched_at || null,
+});
+
 const perform = async (z, bundle) => {
-  const { video, language, timestamps } = bundle.inputData;
-  const params = { v: video };
-  if (language) params.language = language;
-  if (timestamps) params.timestamps = 'true';
-  const response = await z.request({ url: `${BASE_URL}/transcript`, params });
-  const data = response.data.data;
-  return { ...data, id: data.video_id, url: `https://www.youtube.com/watch?v=${data.video_id}` };
+  const { link, file, title, language } = bundle.inputData;
+  const target = (file || link || '').trim();
+  if (!target) throw new z.errors.Error('Give a link or map a file from an earlier step.', 'BAD_REQUEST', 400);
+
+  // YouTube: the video's own captions come back at once.
+  if (!file && isYouTube(target)) {
+    const params = { v: target };
+    if (language) params.language = language;
+    const response = await z.request({ url: `${BASE_URL}/transcript`, params });
+    // The API states what the call cost (1 for captions) in X-Credits-Charged.
+    const header = response.getHeader('x-credits-charged');
+    return fromCaptions(response.data.data, header ? Number(header) : 1);
+  }
+
+  // Any other file: speech-to-text takes longer than Zapier's 30 seconds, so the step waits for our callback.
+  const body = { url: target, callback_url: z.generateCallbackUrl() };
+  if (title) body.title = title;
+  if (language) body.language = language;
+  const response = await z.request({ url: `${BASE_URL}/files/transcribe`, method: 'POST', body });
+  const started = response.data.data;
+  return { id: started.transcript_id, transcript_id: started.transcript_id, status: started.status, source: 'file' };
+};
+
+// Called with the record our server POSTs to the callback address when the transcript is finished or failed.
+const performResume = async (z, bundle) => {
+  const record = bundle.cleanedRequest || {};
+  if (record.status === 'failed') {
+    const error = record.error || {};
+    throw new z.errors.Error(error.message || 'The transcript could not be made.', error.code || 'FAILED', 400);
+  }
+  return fromFileRecord(record);
 };
 
 module.exports = {
   key: 'get_transcript',
   noun: 'Transcript',
   display: {
-    label: 'Get Video Transcript',
-    description: 'Gets the transcript of a YouTube video, optionally with per-line timestamps.',
+    label: 'Get Transcript',
+    description: 'Turns an audio or video file into text: a link to the file, a file from an earlier step, or a YouTube link.',
   },
   operation: {
     inputFields: [
-      { key: 'video', label: 'Video URL or ID', required: true, helpText: 'A YouTube URL (watch, youtu.be or shorts) or the 11-character video ID.' },
-      { key: 'language', label: 'Language', required: false, default: 'en', helpText: 'Language code, for example en, es or de. Defaults to English.' },
-      { key: 'timestamps', label: 'Include Timestamps', type: 'boolean', required: false, default: 'false', helpText: 'Adds segments with start and duration in seconds.' },
+      {
+        key: 'link',
+        label: 'Link',
+        required: false,
+        helpText: 'A direct https link to an audio or video file (MP3, M4A, WAV, MP4, MOV, WebM and more), or a YouTube video link. A web page or a Google Drive share page will not work: use the File field for files from Drive, Dropbox or email.',
+      },
+      {
+        key: 'file',
+        label: 'File',
+        type: 'file',
+        required: false,
+        helpText: 'An audio or video file from an earlier step (for example Google Drive, Dropbox or a Gmail attachment). Used instead of Link when both are set.',
+      },
+      { key: 'title', label: 'Title', required: false, helpText: 'A name for the transcript. Recommended for files from earlier steps, whose links carry no readable name.' },
+      { key: 'language', label: 'Language', required: false, helpText: 'Language code, for example en, es or de. Leave empty to detect it.' },
     ],
     perform,
+    performResume,
     sample: {
-      id: 'jNQXAC9IVRw',
-      video_id: 'jNQXAC9IVRw',
-      url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      language_code: 'en',
-      title: 'Me at the zoo',
-      author_name: 'jawed',
-      author_url: 'https://www.youtube.com/@jawed',
-      thumbnail_url: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
-      transcript: 'All right, so here we are, in front of the elephants...',
-      word_count: 39,
+      id: '0826c6a6-e526-4480-b5db-bea7e60b8c6c',
+      transcript_id: '0826c6a6-e526-4480-b5db-bea7e60b8c6c',
+      status: 'done',
+      source: 'file',
+      title: 'Team call 12 December',
+      language: 'en',
+      duration_seconds: 1820,
+      credits_charged: 93,
+      text: 'Welcome everyone, let us start with the roadmap...',
+      video_id: null,
+      video_url: null,
+      finished_at: '2026-12-23T06:58:11.579Z',
     },
     outputFields: [
-      { key: 'video_id', label: 'Video ID' },
-      { key: 'url', label: 'Video URL' },
+      { key: 'transcript_id', label: 'Transcript ID' },
+      { key: 'status', label: 'Status' },
+      { key: 'source', label: 'Source (file or youtube)' },
       { key: 'title', label: 'Title' },
-      { key: 'author_name', label: 'Channel Name' },
-      { key: 'author_url', label: 'Channel URL' },
-      { key: 'language_code', label: 'Language' },
-      { key: 'transcript', label: 'Transcript' },
-      { key: 'word_count', label: 'Word Count', type: 'integer' },
-      { key: 'thumbnail_url', label: 'Thumbnail URL' },
-      { key: 'segments[]start', label: 'Segment Start (seconds)', type: 'number' },
-      { key: 'segments[]duration', label: 'Segment Duration (seconds)', type: 'number' },
-      { key: 'segments[]text', label: 'Segment Text' },
+      { key: 'language', label: 'Language' },
+      { key: 'duration_seconds', label: 'Duration (seconds)', type: 'integer' },
+      { key: 'credits_charged', label: 'Credits Charged', type: 'integer' },
+      { key: 'text', label: 'Transcript Text' },
+      { key: 'video_id', label: 'YouTube Video ID' },
+      { key: 'video_url', label: 'YouTube Video URL' },
+      { key: 'finished_at', label: 'Finished At', type: 'datetime' },
     ],
   },
 };

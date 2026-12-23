@@ -3,8 +3,7 @@ const { version: platformVersion } = require('zapier-platform-core');
 const authentication = require('./authentication');
 const { addAuthHeader, handleErrors } = require('./api');
 const transcript = require('./creates/transcript');
-const search = require('./creates/search');
-const channelVideos = require('./creates/channelVideos');
+const transcriptReady = require('./triggers/transcriptReady');
 
 module.exports = {
   version,
@@ -14,11 +13,9 @@ module.exports = {
   flags: { cleanInputData: false },
   beforeRequest: [addAuthHeader],
   afterResponse: [handleErrors],
-  triggers: {},
+  triggers: { [transcriptReady.key]: transcriptReady },
   searches: {},
   creates: {
     [transcript.key]: transcript,
-    [search.key]: search,
-    [channelVideos.key]: channelVideos,
   },
 };

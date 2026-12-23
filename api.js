@@ -1,11 +1,12 @@
-const BASE_URL = 'https://getyoutubetranscript.com/api/v1';
+// GYT_BASE_URL is only for local tests against a dev server; Zapier runs with the production address.
+const BASE_URL = process.env.GYT_BASE_URL || 'https://getyoutubetranscript.com/api/v1';
 
 // Sends the key on every request so each action only states its own path and params.
 const addAuthHeader = (request, z, bundle) => {
   if (bundle.authData && bundle.authData.api_key) {
     request.headers = { ...request.headers, Authorization: `Bearer ${bundle.authData.api_key}` };
   }
-  request.headers = { ...request.headers, 'User-Agent': 'zapier-getyoutubetranscript/1.0' };
+  request.headers = { ...request.headers, 'User-Agent': 'zapier-getyoutubetranscript/2.0' };
   return request;
 };
 
